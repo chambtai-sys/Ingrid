@@ -1,271 +1,233 @@
+'use strict';
+/*
+ * Ingrid 2.0 server — local-first spreadsheet.
+ * Preserves the 1.5 REST API, with hardened storage:
+ * validated sheet ids (no path traversal), JSON size limits,
+ * atomic writes (tmp + rename), env-overridable data dir.
+ *
+ * ⚠️ Local/trusted use only: no authentication. Do not expose to the internet.
+ */
 const express = require('express');
-const cors = require('cors');
 const fs = require('fs');
 const path = require('path');
-const { evaluateFormula, indexToColLetter } = require('./formula');
+const crypto = require('crypto');
+const { createEvaluator, makeRef } = require('../lib/formula');
+const { parseCSV, stringifyCSV } = require('../lib/csv');
 
-const app = express();
-const PORT = process.env.PORT || 3000;
-const DATA_DIR = path.join(__dirname, '../data/sheets');
+const VERSION = '2.0.0';
+const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
-const ASCII_LOGO = `
- ██████╗███╗   ██╗ ██████╗  ██████╗  ██████╗
-  ██║  ████╗  ██║██╔════╝  ██╔══██╗ ██╔══██╗
-  ██║  ██╔██╗ ██║██║  ███╗ ██████╔╝ ██║  ██║  [v1.5 BETA]
-  ██║  ██║╚██╗██║██║   ██║ ██╔══██╗ ██║  ██║
- ██████╗██║ ╚████║╚██████╔╝██║  ██║ ██████╔╝
- ╚═════╝╚═╝  ╚═══╝ ╚═════╝ ╚═╝  ╚═╝ ╚═════╝
-        INtelligent GRID spreadsheet engine 1.5
-`;
+function isValidId(id) { return typeof id === 'string' && ID_RE.test(id); }
 
-app.use(cors());
-app.use(express.json({ limit: '10mb' }));
-app.use(express.static(path.join(__dirname, '../public')));
-
-// Ensure data directory exists
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
+function slugify(name) {
+  const slug = String(name || 'spreadsheet').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+  return slug || 'spreadsheet';
 }
 
-// Utility to get filepath for sheet ID
-function getSheetPath(id) {
-  const safeId = id.replace(/[^a-zA-Z0-9_-]/g, '_');
-  return path.join(DATA_DIR, `${safeId}.json`);
-}
-
-// Helper to escape CSV values
-function escapeCsvValue(val) {
-  if (val === null || val === undefined) return '';
-  const str = String(val);
-  if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
-
-// Helper to parse CSV text into grid
-function parseCsvText(csvText) {
-  const lines = csvText.split(/\r?\n/);
-  const rows = [];
-  for (const line of lines) {
-    if (!line.trim() && rows.length === 0) continue;
-    const row = [];
-    let inQuotes = false;
-    let currVal = '';
-    for (let i = 0; i < line.length; i++) {
-      const char = line[i];
-      if (char === '"') {
-        if (inQuotes && i + 1 < line.length && line[i + 1] === '"') {
-          currVal += '"';
-          i++;
-        } else {
-          inQuotes = !inQuotes;
-        }
-      } else if (char === ',' && !inQuotes) {
-        row.push(currVal);
-        currVal = '';
-      } else {
-        currVal += char;
-      }
-    }
-    row.push(currVal);
-    rows.push(row);
-  }
-  return rows;
-}
-
-// GET /api/sheets - List all sheets
-app.get('/api/sheets', (req, res) => {
-  try {
-    const files = fs.readdirSync(DATA_DIR);
-    const sheets = files
-      .filter(file => file.endsWith('.json'))
-      .map(file => {
-        const filePath = path.join(DATA_DIR, file);
-        const stats = fs.statSync(filePath);
-        try {
-          const content = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-          return {
-            id: content.id || file.replace('.json', ''),
-            title: content.title || 'Untitled Spreadsheet',
-            updatedAt: content.updatedAt || stats.mtime,
-            rowCount: content.rowCount || 50,
-            colCount: content.colCount || 26
-          };
-        } catch {
-          return {
-            id: file.replace('.json', ''),
-            title: file.replace('.json', ''),
-            updatedAt: stats.mtime
-          };
-        }
-      });
-    res.json({ sheets });
-  } catch (err) {
-    res.status(500).json({ error: 'Failed to list sheets', message: err.message });
-  }
-});
-
-// GET /api/sheets/:id - Get a sheet by ID
-app.get('/api/sheets/:id', (req, res) => {
-  try {
-    const filePath = getSheetPath(req.params.id);
-    if (!fs.existsSync(filePath)) {
-      return res.status(404).json({ error: 'Sheet not found' });
-    }
-    const content = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    res.json(content);
-  } catch (err) {
-    res.status(500).json({ error: 'Failed to load sheet', message: err.message });
-  }
-});
-
-// POST /api/sheets - Create or save a sheet (including cell comments/notes metadata)
-app.post('/api/sheets', (req, res) => {
-  try {
-    const sheetData = req.body;
-    if (!sheetData || !sheetData.id) {
-      return res.status(400).json({ error: 'Missing sheet id' });
-    }
-    sheetData.updatedAt = new Date().toISOString();
-    sheetData.version = '1.5';
-    const filePath = getSheetPath(sheetData.id);
-    fs.writeFileSync(filePath, JSON.stringify(sheetData, null, 2), 'utf8');
-    res.json({ success: true, id: sheetData.id, updatedAt: sheetData.updatedAt });
-  } catch (err) {
-    res.status(500).json({ error: 'Failed to save sheet', message: err.message });
-  }
-});
-
-// DELETE /api/sheets/:id - Delete a sheet
-app.delete('/api/sheets/:id', (req, res) => {
-  try {
-    const filePath = getSheetPath(req.params.id);
-    if (fs.existsSync(filePath)) {
-      fs.unlinkSync(filePath);
-    }
-    res.json({ success: true, id: req.params.id });
-  } catch (err) {
-    res.status(500).json({ error: 'Failed to delete sheet', message: err.message });
-  }
-});
-
-// GET /api/sheets/:id/export/csv - Export sheet tab to CSV
-app.get('/api/sheets/:id/export/csv', (req, res) => {
-  try {
-    const filePath = getSheetPath(req.params.id);
-    if (!fs.existsSync(filePath)) {
-      return res.status(404).json({ error: 'Sheet not found' });
-    }
-    const sheetData = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    const tabId = req.query.tabId || sheetData.activeTab || (sheetData.tabs && sheetData.tabs[0] ? sheetData.tabs[0].id : null);
-    const tab = (sheetData.tabs || []).find(t => t.id === tabId) || sheetData.tabs[0];
-
-    if (!tab) {
-      return res.status(400).json({ error: 'No tab found in sheet' });
-    }
-
-    const cells = tab.cells || {};
-
-    const getCellValue = (ref) => {
-      const cell = cells[ref];
-      return cell ? cell.raw : '';
-    };
-
-    let maxFilledRow = 0;
-    let maxFilledCol = 0;
-
-    Object.keys(cells).forEach(ref => {
-      const match = /^([A-Z]+)([1-9][0-9]*)$/.exec(ref);
-      if (match) {
-        const colStr = match[1];
-        let cIdx = 0;
-        for (let i = 0; i < colStr.length; i++) {
-          cIdx = cIdx * 26 + (colStr.charCodeAt(i) - 64);
-        }
-        cIdx -= 1;
-        const rIdx = parseInt(match[2], 10) - 1;
-        if (cIdx > maxFilledCol) maxFilledCol = cIdx;
-        if (rIdx > maxFilledRow) maxFilledRow = rIdx;
-      }
-    });
-
-    const exportRows = Math.max(maxFilledRow + 1, 1);
-    const exportCols = Math.max(maxFilledCol + 1, 1);
-
-    const csvLines = [];
-    for (let r = 0; r < exportRows; r++) {
-      const lineCells = [];
-      for (let c = 0; c < exportCols; c++) {
-        const colRef = indexToColLetter(c);
-        const cellRef = `${colRef}${r + 1}`;
-        const rawVal = cells[cellRef] ? cells[cellRef].raw : '';
-        const evalVal = evaluateFormula(rawVal, getCellValue);
-        lineCells.push(escapeCsvValue(evalVal));
-      }
-      csvLines.push(lineCells.join(','));
-    }
-
-    const csvString = csvLines.join('\n');
-    res.setHeader('Content-Type', 'text/csv');
-    res.setHeader('Content-Disposition', `attachment; filename="${sheetData.title || 'export'}.csv"`);
-    res.send(csvString);
-  } catch (err) {
-    res.status(500).json({ error: 'Failed to export CSV', message: err.message });
-  }
-});
-
-// POST /api/sheets/import/csv - Import CSV data into a new sheet structure
-app.post('/api/sheets/import/csv', express.text({ type: '*/*' }), (req, res) => {
-  try {
-    const csvContent = typeof req.body === 'string' ? req.body : (req.body ? req.body.csv || '' : '');
-    const title = req.query.title || 'Imported Spreadsheet';
-    const rows = parseCsvText(csvContent);
-
+function normalizeDoc(input) {
+  if (!input || typeof input !== 'object') throw Object.assign(new Error('Invalid spreadsheet document'), { status: 400 });
+  const sheetsIn = Array.isArray(input.sheets) && input.sheets.length ? input.sheets : [{ name: 'Sheet1', cells: {} }];
+  const sheets = sheetsIn.slice(0, 50).map((sh, i) => {
     const cells = {};
-    let maxCols = 10;
-    rows.forEach((row, rIdx) => {
-      if (row.length > maxCols) maxCols = row.length;
-      row.forEach((val, cIdx) => {
-        if (val !== '') {
-          const colRef = indexToColLetter(cIdx);
-          const cellRef = `${colRef}${rIdx + 1}`;
-          cells[cellRef] = { raw: val };
-        }
+    const rawCells = sh && typeof sh.cells === 'object' && sh.cells ? sh.cells : {};
+    for (const [ref, cell] of Object.entries(rawCells).slice(0, 100000)) {
+      if (!/^[A-Za-z]+[0-9]+$/.test(ref)) continue;
+      if (cell && typeof cell === 'object') {
+        cells[ref.toUpperCase()] = {
+          value: cell.value === undefined ? '' : cell.value,
+          ...(cell.format ? { format: cell.format } : {}),
+          ...(cell.note ? { note: String(cell.note).slice(0, 2000) } : {}),
+        };
+      } else {
+        cells[ref.toUpperCase()] = { value: cell };
+      }
+    }
+    return {
+      name: String((sh && sh.name) || `Sheet${i + 1}`).slice(0, 60),
+      rows: Math.min(Math.max(parseInt(sh && sh.rows, 10) || 50, 1), 1000),
+      cols: Math.min(Math.max(parseInt(sh && sh.cols, 10) || 26, 1), 200),
+      cells,
+    };
+  });
+  return {
+    name: String(input.name || 'Untitled spreadsheet').slice(0, 120),
+    sheets,
+    activeSheet: Math.min(Math.max(parseInt(input.activeSheet, 10) || 0, 0), sheets.length - 1),
+  };
+}
+
+function createApp(options) {
+  const opts = options || {};
+  const dataDir = opts.dataDir || process.env.INGRID_DATA_DIR || path.join(__dirname, '..', 'data');
+  fs.mkdirSync(dataDir, { recursive: true });
+
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '5mb' }));
+  app.use(express.text({ type: 'text/csv', limit: '5mb' }));
+
+  const fileFor = (id) => path.join(dataDir, id + '.json');
+
+  function readDoc(id) {
+    try { return JSON.parse(fs.readFileSync(fileFor(id), 'utf8')); }
+    catch { return null; }
+  }
+  function writeDoc(doc) {
+    const tmp = fileFor(doc.id) + '.tmp-' + crypto.randomBytes(6).toString('hex');
+    fs.writeFileSync(tmp, JSON.stringify(doc, null, 2));
+    fs.renameSync(tmp, fileFor(doc.id)); // atomic on same filesystem
+  }
+
+  app.get('/api/health', (req, res) => {
+    res.json({ ok: true, name: 'Ingrid', version: VERSION });
+  });
+
+  app.get('/api/sheets', (req, res) => {
+    const items = [];
+    for (const file of fs.readdirSync(dataDir)) {
+      if (!file.endsWith('.json')) continue;
+      const id = file.slice(0, -5);
+      if (!isValidId(id)) continue;
+      const doc = readDoc(id);
+      if (!doc) continue;
+      items.push({
+        id: doc.id, name: doc.name,
+        sheetCount: Array.isArray(doc.sheets) ? doc.sheets.length : 0,
+        createdAt: doc.createdAt || null, updatedAt: doc.updatedAt || null,
+      });
+    }
+    items.sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+    res.json(items);
+  });
+
+  app.get('/api/sheets/:id', (req, res) => {
+    if (!isValidId(req.params.id)) return res.status(400).json({ error: 'Invalid sheet id' });
+    const doc = readDoc(req.params.id);
+    if (!doc) return res.status(404).json({ error: 'Spreadsheet not found' });
+    res.json(doc);
+  });
+
+  app.post('/api/sheets', (req, res) => {
+    let normalized;
+    try { normalized = normalizeDoc(req.body); }
+    catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
+    let id = req.body && req.body.id;
+    if (id !== undefined && id !== null && id !== '' && !isValidId(id)) {
+      return res.status(400).json({ error: 'Invalid sheet id' });
+    }
+    const existing = id ? readDoc(id) : null;
+    if (!id) id = slugify(normalized.name) + '-' + crypto.randomBytes(4).toString('hex');
+    const now = new Date().toISOString();
+    const doc = {
+      id,
+      ...normalized,
+      createdAt: existing ? existing.createdAt : now,
+      updatedAt: now,
+    };
+    writeDoc(doc);
+    res.status(existing ? 200 : 201).json(doc);
+  });
+
+  app.delete('/api/sheets/:id', (req, res) => {
+    if (!isValidId(req.params.id)) return res.status(400).json({ error: 'Invalid sheet id' });
+    try { fs.unlinkSync(fileFor(req.params.id)); }
+    catch { return res.status(404).json({ error: 'Spreadsheet not found' }); }
+    res.json({ ok: true, id: req.params.id });
+  });
+
+  app.get('/api/sheets/:id/export/csv', (req, res) => {
+    if (!isValidId(req.params.id)) return res.status(400).json({ error: 'Invalid sheet id' });
+    const doc = readDoc(req.params.id);
+    if (!doc) return res.status(404).json({ error: 'Spreadsheet not found' });
+    const sheetName = req.query.sheet;
+    const sheet = doc.sheets.find((s) => s.name === sheetName) || doc.sheets[doc.activeSheet || 0] || doc.sheets[0];
+    // build raw-value map for cross-sheet evaluation
+    const rawSheets = {};
+    for (const sh of doc.sheets) {
+      rawSheets[sh.name] = {};
+      for (const [ref, cell] of Object.entries(sh.cells || {})) rawSheets[sh.name][ref] = cell.value;
+    }
+    const evaluator = createEvaluator(rawSheets, { currentSheet: sheet.name });
+    let maxRow = 0, maxCol = 0;
+    for (const ref of Object.keys(sheet.cells || {})) {
+      const m = /^([A-Z]+)([0-9]+)$/.exec(ref);
+      if (!m) continue;
+      let col = 0; for (const ch of m[1]) col = col * 26 + (ch.charCodeAt(0) - 64);
+      maxCol = Math.max(maxCol, col - 1);
+      maxRow = Math.max(maxRow, parseInt(m[2], 10) - 1);
+    }
+    const rows = [];
+    for (let r = 0; r <= maxRow; r++) {
+      const row = [];
+      for (let c = 0; c <= maxCol; c++) {
+        let v;
+        try { v = evaluator.evaluateCell(sheet.name, makeRef(c, r)); }
+        catch (e) { v = e.code || '#ERROR!'; }
+        row.push(v === null || v === undefined ? '' : v);
+      }
+      rows.push(row);
+    }
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${slugify(doc.name)}.csv"`);
+    res.send(stringifyCSV(rows));
+  });
+
+  app.post('/api/sheets/import/csv', (req, res) => {
+    let name = 'Imported spreadsheet';
+    let csvText = '';
+    if (typeof req.body === 'string') {
+      csvText = req.body;
+      if (req.query.name) name = String(req.query.name);
+    } else if (req.body && typeof req.body === 'object') {
+      csvText = req.body.csv || req.body.content || '';
+      if (req.body.name) name = String(req.body.name);
+    }
+    if (!csvText || typeof csvText !== 'string') return res.status(400).json({ error: 'CSV content is required' });
+    if (csvText.length > 5 * 1024 * 1024) return res.status(413).json({ error: 'CSV too large' });
+    const rows = parseCSV(csvText);
+    const cells = {};
+    let maxCol = 0;
+    rows.forEach((row, r) => {
+      row.forEach((raw, c) => {
+        maxCol = Math.max(maxCol, c);
+        if (raw === '') return;
+        const num = Number(raw);
+        const value = raw.trim() !== '' && !Number.isNaN(num) && !/^0[0-9]/.test(raw.trim()) ? num : raw;
+        cells[makeRef(c, r)] = { value };
       });
     });
-
-    const sheetId = `sheet_${Date.now()}`;
-    const newSheet = {
-      id: sheetId,
-      title: title,
-      rowCount: Math.max(rows.length + 10, 50),
-      colCount: Math.max(maxCols + 5, 26),
-      activeTab: 'Sheet1',
-      tabs: [
-        {
-          id: 'Sheet1',
-          name: 'Sheet1',
-          cells: cells
-        }
-      ],
-      updatedAt: new Date().toISOString()
+    const now = new Date().toISOString();
+    const doc = {
+      id: slugify(name) + '-' + crypto.randomBytes(4).toString('hex'),
+      name: name.slice(0, 120),
+      sheets: [{ name: 'Sheet1', rows: Math.max(rows.length, 50), cols: Math.max(maxCol + 1, 26), cells }],
+      activeSheet: 0,
+      createdAt: now, updatedAt: now,
     };
+    writeDoc(doc);
+    res.status(201).json(doc);
+  });
 
-    const filePath = getSheetPath(sheetId);
-    fs.writeFileSync(filePath, JSON.stringify(newSheet, null, 2), 'utf8');
+  app.get('/formula.js', (req, res) => res.sendFile(path.join(__dirname, '..', 'lib', 'formula.js')));
+  app.use(express.static(path.join(__dirname, '..', 'public')));
 
-    res.json({ success: true, sheet: newSheet });
-  } catch (err) {
-    res.status(500).json({ error: 'Failed to import CSV', message: err.message });
-  }
-});
+  // JSON body errors (incl. size limit) as JSON, not HTML
+  app.use((err, req, res, next) => {
+    if (err && err.type === 'entity.too.large') return res.status(413).json({ error: 'Request too large' });
+    if (err instanceof SyntaxError) return res.status(400).json({ error: 'Invalid JSON' });
+    next(err);
+  });
+
+  return app;
+}
 
 if (require.main === module) {
-  app.listen(PORT, () => {
-    console.log(ASCII_LOGO);
-    console.log(`Ingrid Spreadsheet App 1.5 running locally on http://localhost:${PORT}`);
+  const port = parseInt(process.env.PORT, 10) || 3000;
+  const host = process.env.HOST || '127.0.0.1';
+  createApp().listen(port, host, () => {
+    console.log(`Ingrid ${VERSION} running at http://${host}:${port}`);
+    console.log('⚠️  Local/trusted use only — no authentication. Do not expose to the internet.');
   });
 }
 
-module.exports = { app, ASCII_LOGO, parseCsvText };
+module.exports = { createApp, isValidId, normalizeDoc, VERSION };

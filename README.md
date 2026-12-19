@@ -1,113 +1,114 @@
 ```
  ██████╗███╗   ██╗ ██████╗  ██████╗  ██████╗
   ██║  ████╗  ██║██╔════╝  ██╔══██╗ ██╔══██╗
-  ██║  ██╔██╗ ██║██║  ███╗ ██████╔╝ ██║  ██║  [v1.5 BETA]
-  ██║  ██║╚██╗██║██║   ██║ ██╔══██╗ ██║  ██║
+  ██║  ████╗ ██║██║  ███╗ ██████╔╝ ██║  ██║  [v2.0]
+  ██║  ██║╚██████║██║   ██║ ██╔══██╗ ██║  ██║
  ██████╗██║ ╚████║╚██████╔╝██║  ██║ ██████╔╝
  ╚═════╝╚═╝  ╚═══╝ ╚═════╝ ╚═╝  ╚═╝ ╚═════╝
-        INtelligent GRID spreadsheet engine 1.5
+        INtelligent GRID spreadsheet engine 2.0
 ```
 
-# Ingrid 1.5 [v1.5 BETA] — Google Sheets Edition
+# Ingrid 2.0 — Spreadsheet
 
-> **Ingrid 1.5** is a major update to the fast, local-first spreadsheet application built for localhost productivity. Redesigned with a clean, pixel-perfect **Google Sheets interface**, Ingrid 1.5 combines modern spreadsheet aesthetics with powerful productivity tools, state history, sorting, find & replace, and expanded formula capabilities.
+**Ingrid** is a fast, local-first spreadsheet that runs on your own machine: a Google Sheets-style grid (menu bar, `fx` formula bar, green/blue theme), a real formula engine, multi-sheet tabs, JSON persistence and CSV import/export. No build step, no account, no cloud.
 
----
+![Ingrid 2.0 grid](docs/screenshots/grid.png)
 
-## 🚀 What's New in Ingrid 1.5
+## ✨ What's new in 2.0 (vs 1.5 BETA)
 
-* **🎨 Google Sheets Aesthetic Redesign**: Redesigned UI featuring Google Sheets color themes (`#0f9d58` green, `#1a73e8` blue), menu bar (File, Edit, View, Insert, Format, Data, Help), formula bar with `fx` indicator, cell selection outline, and status footer.
-* **↩️ Undo / Redo History (Ctrl+Z / Ctrl+Y)**: Full state history stack enabling effortless undo and redo of cell edits, formatting, sorting, and structural changes.
-* **🔤 Column Sorting (A-Z & Z-A)**: Instantly sort entire spreadsheets based on values in any selected column.
-* **🔍 Find & Replace Tool (Ctrl+H)**: Modal tool to search across all grid cells and execute single or bulk replacements.
-* **💬 Cell Notes & Comments**: Attach custom notes/comments to any cell with a Google Sheets-style red corner indicator popover.
-* **🧮 Expanded 1.5 Formula Engine**: Support for 10 new built-in functions: `UPPER`, `LOWER`, `LEN`, `TRIM`, `ROUND`, `ABS`, `PRODUCT`, `MEDIAN`, `TODAY`, and `NOW`.
+- 🧮 **Formula Engine 2.0** — everything from 1.5, plus `COUNTIF`/`SUMIF`/`AVERAGEIF`, `VLOOKUP`, `IFERROR`, `AND`/`OR`/`NOT`, `POWER`/`SQRT`, `LEFT`/`RIGHT`/`MID`, `VALUE`/`TEXT`, comparisons, string concatenation with `&`, nested functions, **cross-sheet references** (`=Sheet2!A1`) and **circular-reference detection** (`#CIRC!`). Proper error codes: `#DIV/0!`, `#NAME?`, `#REF!`, `#VALUE!`, `#N/A`.
+- 📊 **Charts** — select a range, get a bar chart rendered from real cell values.
+- 🌙 **Dark theme** (persisted), ❄️ **freeze top row**.
+- ⌨️ **Keyboard-first grid** — arrows/Enter/Tab navigation, type-to-edit, F2, Delete, copy/paste TSV ranges, selection stats (count/sum/avg).
+- 🔒 **Hardened server** — validated sheet ids (no path traversal), JSON size limits, atomic writes, `GET /api/health`.
+- 🧪 **Real test suite** (`node:test`, no jest) + **CI** on Node 20/22.
+- 🏷️ Out of beta: version is finally `2.0.0` (1.5 shipped as package `0.1.0-beta`).
 
----
+Kept from 1.5: Sheets-style UI, undo/redo (`Ctrl+Z`/`Ctrl+Y`), column sorting, find & replace (`Ctrl+H`), cell notes (red corner), formatting (bold/italic/underline, colors, alignment, currency/percent/decimals), multi-tab sheets, dynamic rows/cols, saved manager, CSV import/export with evaluated values.
 
-## 🌟 Core Features
+![Chart](docs/screenshots/chart.png)
+![Dark theme](docs/screenshots/dark-theme.png)
 
-* **⚡ Instant Localhost Performance**: Zero internet connection required. Runs entirely on your local machine with lightweight backend JSON persistence.
-* **🧮 Interactive Formula Engine**: Evaluates arithmetic expressions, cell references (`A1`, `B2`), ranges (`A1:C10`), and built-in functions in real-time.
-* **🎨 Rich Cell Styling & Formatting**: Custom styling including **Bold**, *Italics*, Underline, custom text and background colors, text alignment, and number formatting (Currency `$`, Percentage `%`, Decimals).
-* **📄 Multi-Tab Spreadsheets**: Work on multiple sheets (`Sheet1`, `Sheet2`, ...) within a single spreadsheet file.
-* **📊 Row & Column Dynamic Expansion**: Expand grid dimensions on demand.
-* **📁 Local Storage & Saved Manager**: Built-in JSON storage manager to save, load, list, and delete local spreadsheet projects.
-* **🔁 CSV Import & Export**: Import existing CSV datasets or export fully-evaluated spreadsheets directly to CSV files.
+## 🚀 Quick start
 
----
+Prerequisites: Node.js 18+.
 
-## 🚀 Quick Start & Installation
+```bash
+git clone https://github.com/chambtai-sys/Ingrid.git
+cd Ingrid
+npm install
+npm start
+# open http://localhost:3000
+```
 
-### Prerequisites
-* **Node.js**: v18.0.0 or higher
-* **npm**: v9.0.0 or higher
+Options: `PORT=4000 npm start`, `HOST=0.0.0.0 npm start`, `INGRID_DATA_DIR=/path/to/data npm start`.
 
-### Step-by-Step Setup
+> ⚠️ **Local/trusted use only.** Ingrid has no authentication — anyone who can reach the UI can read/write your spreadsheets. Don't expose it to the internet.
 
-1. **Clone & Install Dependencies**
-   ```bash
-   git clone https://github.com/chambtai-sys/Ingrid.git
-   cd ingrid
-   npm install
-   ```
+## 📐 Formula reference
 
-2. **Start the Local Server**
-   ```bash
-   npm start
-   ```
+Formulas start with `=`, are case-insensitive, and support arithmetic (`+ - * / ^ %`, parentheses), comparisons (`= <> < <= > >=`), concatenation (`&`), cell refs (`A1`), ranges (`A1:C10`) and cross-sheet refs (`Sheet2!A1`, `'My Sheet'!A1`).
 
-3. **Open Ingrid in Your Browser**
-   Navigate to [http://localhost:3000](http://localhost:3000) to start using Ingrid 1.5!
+| Function | Example | Description |
+|---|---|---|
+| `SUM` / `AVERAGE` / `COUNT` / `COUNTA` | `=SUM(A1:A10)` | Aggregates over ranges/values |
+| `MIN` / `MAX` / `PRODUCT` / `MEDIAN` | `=MEDIAN(B1:B9)` | More aggregates |
+| `COUNTIF` / `SUMIF` / `AVERAGEIF` | `=SUMIF(A1:A10,">5")` | Conditional aggregates (`">5"`, `"Feb"`, `"F*"` criteria) |
+| `VLOOKUP` | `=VLOOKUP("Feb",A1:D7,4,FALSE)` | Exact (default) or approximate lookup |
+| `IF` / `IFERROR` | `=IFERROR(A1/B1,0)` | Conditional / error fallback |
+| `AND` / `OR` / `NOT` | `=AND(A1>5,B1>5)` | Logic |
+| `ROUND` / `ABS` / `POWER` / `SQRT` / `INT` / `MOD` | `=POWER(2,10)` | Math |
+| `UPPER` / `LOWER` / `TRIM` / `LEN` | `=UPPER("ingrid")` | Text basics |
+| `CONCAT` / `LEFT` / `RIGHT` / `MID` | `=LEFT("Ingrid",3)` | Text building/slicing |
+| `VALUE` / `TEXT` | `=TEXT(0.256,"0.0%")` | Parse/format numbers |
+| `TODAY` / `NOW` | `=TODAY()` | Current date/timestamp |
 
----
+Errors: `#DIV/0!` division by zero · `#NAME?` unknown function · `#REF!` bad reference/sheet · `#VALUE!` wrong type · `#NUM!` invalid number · `#N/A` lookup miss · `#CIRC!` circular reference.
 
-## 📐 Formula Reference Guide (Ingrid 1.5)
+## 🛠️ API
 
-Ingrid formulas begin with an `=` sign and support case-insensitive functions, operators, and cell ranges:
+| Endpoint | Description |
+|---|---|
+| `GET /api/health` | `{ ok, name, version }` |
+| `GET /api/sheets` | List saved spreadsheets (metadata) |
+| `GET /api/sheets/:id` | Load a spreadsheet |
+| `POST /api/sheets` | Create/update a spreadsheet |
+| `DELETE /api/sheets/:id` | Delete a spreadsheet |
+| `GET /api/sheets/:id/export/csv?sheet=Name` | Export evaluated cells as CSV |
+| `POST /api/sheets/import/csv` | Import CSV (`{name, csv}` JSON or `text/csv` body) |
 
-| Function | Example Formula | Description |
-| :--- | :--- | :--- |
-| **Arithmetic** | `= (A1 + B1) * 2 ^ 3` | Basic math with standard operator precedence. |
-| **SUM** | `=SUM(A1:A10)` | Total sum of numeric values in a range. |
-| **AVERAGE** | `=AVERAGE(B1:B20)` | Arithmetic mean of numbers in a range. |
-| **COUNT** | `=COUNT(C1:C50)` | Count non-empty numeric cells in a range. |
-| **MIN / MAX** | `=MIN(A1:D10)`, `=MAX(A1:D10)` | Minimum or maximum numeric value in a range. |
-| **PRODUCT** | `=PRODUCT(A1:A5)` | Multiplies all numbers in a range. |
-| **MEDIAN** | `=MEDIAN(B1:B9)` | Middle value of a sorted range of numbers. |
-| **ROUND** | `=ROUND(A1, 2)` | Rounds number to specified decimal places. |
-| **ABS** | `=ABS(A1)` | Absolute value of a number. |
-| **UPPER / LOWER** | `=UPPER("ingrid")`, `=LOWER("INGRID")` | Converts text to uppercase or lowercase. |
-| **TRIM / LEN** | `=TRIM(A1)`, `=LEN(A1)` | Trims whitespace or returns string character length. |
-| **IF** | `=IF(A1 > 50, "Pass", "Fail")` | Conditional evaluation based on logic statements. |
-| **CONCAT** | `=CONCAT("Total: ", A1)` | Concatenates text strings or cell values. |
-| **TODAY / NOW** | `=TODAY()`, `=NOW()` | Current date (`YYYY-MM-DD`) or timestamp. |
+Documents are JSON files in `data/` (override with `INGRID_DATA_DIR`), written atomically.
 
----
-
-## 🛠️ API Documentation
-
-Ingrid provides a clean REST API for local file interactions:
-
-* `GET /api/sheets`: Lists all saved spreadsheets with metadata.
-* `GET /api/sheets/:id`: Loads a specific spreadsheet JSON object.
-* `POST /api/sheets`: Saves or updates a spreadsheet JSON object (including version 1.5 cell comments & formatting).
-* `DELETE /api/sheets/:id`: Removes a spreadsheet by ID.
-* `GET /api/sheets/:id/export/csv`: Exports evaluated spreadsheet cells to downloadable `.csv`.
-* `POST /api/sheets/import/csv`: Parses uploaded CSV file text and returns a new spreadsheet object.
-
----
-
-## 🧪 Testing
-
-Run the full automated test suite (Formula Engine + Express API server):
+## 🧪 Tests
 
 ```bash
 npm test
 ```
 
----
+`node:test` suite covering the formula engine (1.5 compatibility + 2.0 functions + errors/circular refs), the API (CRUD, CSV import/export, health, traversal rejection, size limits) and CSV round-trips. CI runs it on Node 20 and 22.
+
+## 🏗️ Architecture
+
+```
+Ingrid 2.0
+├── lib/formula.js   Formula engine (Node + browser, same code)
+├── lib/csv.js       CSV parse/stringify (RFC 4180 quoting)
+├── src/server.js    Express API + hardened JSON storage
+└── public/          Vanilla frontend (grid, menus, charts) — no build step, no CDN
+```
+
+## Honest limits
+
+- Single-user, local/trusted only; no auth, no realtime collaboration.
+- Sorting moves cell objects as-is; formula references are not rewritten after a sort.
+- Charts are bar charts from a selected range (first numeric column).
+- `TEXT` supports common numeric formats (`0.00`, `#,##0`, `$#,##0.00`, `0.0%`), not full Excel format codes.
+- Very large sheets are capped (50 sheets/doc, 1000 rows × 200 cols per sheet in storage).
+
+## 🙏 Credits
+
+Ingrid was originally made by **Perseu** with **Jules**, Google Labs' coding agent, up to v1.5 BETA. Jules is shutting down at the end of 2026 — so **PawOps** 🐾 (Musei 🦾, Pika 🐱, Q 🖥️, Flash ⚡) rescued and continued it as Ingrid 2.0. Thanks, Jules. 🫡
 
 ## 📄 License
 
-Distributed under the MIT License.
+MIT — see [LICENSE](LICENSE).
