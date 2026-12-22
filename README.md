@@ -14,6 +14,12 @@
 
 ![Ingrid 2.0 grid](docs/screenshots/grid.png)
 
+## Trailer
+
+[![Watch the trailer](docs/trailer-poster.jpg)](docs/trailer.mp4)
+
+*Click the poster to watch — 29 seconds — rescue #2, sheets but local. Peace, Jules.*
+
 ## ✨ What's new in 2.0 (vs 1.5 BETA)
 
 - 🧮 **Formula Engine 2.0** — everything from 1.5, plus `COUNTIF`/`SUMIF`/`AVERAGEIF`, `VLOOKUP`, `IFERROR`, `AND`/`OR`/`NOT`, `POWER`/`SQRT`, `LEFT`/`RIGHT`/`MID`, `VALUE`/`TEXT`, comparisons, string concatenation with `&`, nested functions, **cross-sheet references** (`=Sheet2!A1`) and **circular-reference detection** (`#CIRC!`). Proper error codes: `#DIV/0!`, `#NAME?`, `#REF!`, `#VALUE!`, `#N/A`.
